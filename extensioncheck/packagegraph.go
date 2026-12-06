@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -324,34 +325,55 @@ func verifyGoPackageDependency(ctx context.Context, workloadDir string, parent *
 		// Go proxies may encode identical module files in different ZIP bytes.
 		// Reproduce the publisher's archive before comparing its byte checksum.
 		// This still verifies every filename and file byte against that checksum.
-		digest, err := publishedModuleZipSHA256(artifact.Zip, module.Version{Path: dep.module.Path, Version: tested})
+		matches, err := matchesPublishedModuleZip(artifact.Zip, module.Version{Path: dep.module.Path, Version: tested}, expected)
 		if err != nil {
 			return err
 		}
-		if digest != expected {
+		if !matches {
 			return fmt.Errorf("dependency Go module archive SHA-256 mismatch")
 		}
 	}
 	return nil
 }
 
-// Matches the binding publisher's deterministic ZIP: sorted files, deflate,
-// 1980-01-01 UTC, and mode 0644. A valid module ZIP can differ in compression
-// headers, timestamps, and permissions without changing its module contents.
-func publishedModuleZipSHA256(path string, version module.Version) (string, error) {
+// matchesPublishedModuleZip reports whether the module ZIP at path reproduces
+// the publisher's recorded checksum. The publisher builds its archive from the
+// module directory alone. When that directory is a subdirectory of its
+// repository and has no LICENSE of its own, the go command adds the
+// repository's root LICENSE to the module ZIP it serves, so the archive is
+// also reproduced without a root LICENSE. Every other file must match either way.
+func matchesPublishedModuleZip(path string, version module.Version, expected string) (bool, error) {
 	if _, err := modzip.CheckZip(version, path); err != nil {
-		return "", fmt.Errorf("dependency Go module archive: %w", err)
+		return false, fmt.Errorf("dependency Go module archive: %w", err)
 	}
 	reader, err := zip.OpenReader(path)
 	if err != nil {
-		return "", err
+		return false, err
 	}
 	defer reader.Close()
-	sort.Slice(reader.File, func(i, j int) bool { return reader.File[i].Name < reader.File[j].Name })
+	digest, err := publishedModuleZipSHA256(reader.File, "")
+	if err != nil || digest == expected {
+		return err == nil, err
+	}
+	license := version.Path + "@" + version.Version + "/LICENSE"
+	if !slices.ContainsFunc(reader.File, func(file *zip.File) bool { return file.Name == license }) {
+		return false, nil
+	}
+	digest, err = publishedModuleZipSHA256(reader.File, license)
+	return err == nil && digest == expected, err
+}
+
+// Matches the binding publisher's deterministic ZIP: sorted files, deflate,
+// 1980-01-01 UTC, and mode 0644. A valid module ZIP can differ in compression
+// headers, timestamps, and permissions without changing its module contents.
+// The file named exclude, if any, is left out.
+func publishedModuleZipSHA256(files []*zip.File, exclude string) (string, error) {
+	files = slices.Clone(files)
+	sort.Slice(files, func(i, j int) bool { return files[i].Name < files[j].Name })
 	checksum := sha256.New()
 	writer := zip.NewWriter(checksum)
-	for _, file := range reader.File {
-		if file.FileInfo().IsDir() {
+	for _, file := range files {
+		if file.FileInfo().IsDir() || file.Name == exclude {
 			continue
 		}
 		header := &zip.FileHeader{Name: file.Name, Method: zip.Deflate}
