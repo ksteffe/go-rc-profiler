@@ -47,19 +47,9 @@ properties:
       $ref: '#/$defs/normalizedSchema'
 $defs:
   extensionIdentifier:
-    description: IDs SHOULD use a resolver-supported format; URI syntax is not required.
     type: string
-    minLength: 1
-  extensionReference:
-    description: An extension ID, or a legacy ID and version reference.
-    oneOf:
-      - {$ref: '#/$defs/extensionIdentifier'}
-      - type: object
-        additionalProperties: false
-        required: [id, version]
-        properties:
-          id: {$ref: '#/$defs/extensionIdentifier'}
-          version: {type: string, minLength: 1}
+    format: uri
+    pattern: '^[A-Za-z][A-Za-z0-9+.-]*:'
   sha256:
     type: string
     pattern: '^[0-9a-f]{64}$'
@@ -102,17 +92,18 @@ $defs:
       id: {$ref: '#/$defs/extensionIdentifier'}
       version: {type: string, minLength: 1}
       semanticSha256: {$ref: '#/$defs/sha256'}
+      description: {type: string, minLength: 1}
       dependencies:
         type: array
         x-runtimeconditions-ordering: set
-        items: {$ref: '#/$defs/extensionReference'}
+        items: {type: string, minLength: 1}
   dependencyEdge:
     type: object
     required: [from, to]
     additionalProperties: false
     properties:
-      from: {$ref: '#/$defs/extensionReference'}
-      to: {$ref: '#/$defs/extensionReference'}
+      from: {type: string, minLength: 1}
+      to: {type: string, minLength: 1}
   vocabulary:
     type: object
     additionalProperties: false
@@ -174,6 +165,7 @@ $defs:
       coordinate: {type: string, minLength: 1}
       owner: {type: string, minLength: 1}
       kind: {type: string, minLength: 1}
+      description: {type: string, minLength: 1}
       provenance: {$ref: '#/$defs/provenance'}
   interface:
     type: object
@@ -184,6 +176,7 @@ $defs:
       owner: {type: string, minLength: 1}
       kind: {type: string, minLength: 1}
       type: {type: string, minLength: 1}
+      description: {type: string, minLength: 1}
       provenance: {$ref: '#/$defs/provenance'}
   pathSegment:
     type: object
@@ -201,6 +194,7 @@ $defs:
       owner: {type: string, minLength: 1}
       kind: {type: string, minLength: 1}
       interfaceType: {type: string, minLength: 1}
+      description: {type: string, minLength: 1}
       path: {type: string, minLength: 1}
       segments:
         type: array
@@ -236,6 +230,7 @@ $defs:
     properties:
       value:
         type: [string, number, integer, boolean, 'null']
+      description: {type: string, minLength: 1}
   scope:
     type: object
     required: [coordinate, kind]
@@ -313,4 +308,5 @@ $defs:
         x-runtimeconditions-ordering: set
         items: {$ref: '#/$defs/normalizedValue'}
       constraints: {type: object}
+      description: {type: string, minLength: 1}
       provenance: {$ref: '#/$defs/provenance'}
